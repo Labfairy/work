@@ -1,0 +1,172 @@
+simple_fep: 導入からFEP実行・自由エネルギー解析まで
+=================================================
+
+0. この手順で計算するもの
+------------------------
+参照リガンドAから比較リガンドBへの変換を、膜タンパク質複合体側と溶媒側で計算。
+  ΔΔG = ΔG_complex(A→B) - ΔG_solvent(A→B)
+      = ΔG_bind(B) - ΔG_bind(A)
+単位はkcal/mol。負ならBの結合がAより有利。絶対結合自由エネルギーではない。
+原子対応→AM1-BCC→膜/hybrid→平衡化→HREX→MBAR/BARまでを一括で実施する。
+
+以下のコマンドは、すべてsimple_fep内で実行する。
+
+1. 環境を導入する
+----------------
+  cd /path/to/simple_fep
+  bash install_environment.sh --plan
+  bash install_environment.sh --solve-only
+  bash install_environment.sh
+
+成功するとrun_installed.shが生成される。詳しくはINSTALL_ENVIRONMENT.txt。
+既存の計算環境を使う場合は、その環境を有効化し、以下のrun_installed.shを
+run.shに置き換えて実行してもよい。OPENMM_BUILD_PYTHONでPythonを明示できる。
+
+2. 入力と計算条件を指定する
+--------------------------
+必要な入力:
+  ・参照リガンドのMOL 1つ
+  ・比較リガンドのMOL 1つ
+  ・処理済み受容体PDB 1つ
+  ・計算条件ファイル conditions.ini
+
+conditions.iniの例:
+  [inputs]
+  reference = inputs/ligand_3d.mol
+  target = inputs/ligand2_3d.mol
+  receptor = inputs/receptor_amber.pdb
+
+  [mapping]
+  core_pairs = auto
+
+相対パスはINIの置き場所基準。同梱例はそのまま利用可能。
+MOLは水素明示、立体化学確定、3D配座付き。参照MOLは受容体の結合位置に配置済み。
+PDBは欠損補完・プロトン化・末端処理済みで、膜法線Z・膜中心Z=0の向きにする。
+このプログラムはドッキングやPDB修復を行わない。
+正味電荷が変わる変換は対象外。
+
+既定値: 310 K、1 bar、11λ、各λ4.6 nsの平衡化、各replica6 nsのHREX。
+HREXは最初の1 nsを最低限除外し、後半5 nsを解析候補にする。
+既定のanalysis.method = bothはMBARと隣接λ間BARの両方を計算する。
+method = mbarにすればMBARのみ。GPU番号は[simulation] deviceで指定。
+conditions.iniのその他の項目は削除せず、必要な値を編集する。
+
+3. 設定の確認
+-------------
+  bash run_installed.sh --plan --output results_pair1
+
+入力の存在と数値条件、計算量を確認する。まだ電荷計算・MDは開始しない。
+--planだけでは分子の化学的な妥当性やGPU動作までは検証しない。
+
+4. 原子対応だけを確認（任意だが、別の化合物では確認を推奨）
+---------------------------------------------------------
+  bash run_installed.sh --map-only --output results_pair1
+
+出力:
+  results_pair1/atom_mapping.csv  Aの原子番号とBの原子番号（ゼロ始まり）
+  results_pair1/mapping_notes.txt 共通重原子数・候補数・重ね合わせRMSD・同点数
+  results_pair1/run.ini          実行に使う条件のコピー
+  results_pair1/inputs/          MOL 2つ・PDB 1つのコピー
+
+共通の化学構造を探索し、複数候補は剛体整列後のRMSDで選ぶ。
+対応確認時点で入力座標は変更しない。電荷計算・膜生成・MDも行わない。
+このプレビューを行った場合は、次の開始コマンドに--resumeを付ける。
+対応を手動に変える場合は元のconditions.iniのcore_pairsを編集し、
+新しい出力ディレクトリでやり直す。
+
+5. 全工程を実行する
+------------------
+手順4でresults_pair1を作成した場合:
+  bash run_installed.sh --resume --output results_pair1
+
+手順4を省略し、results_pair1が存在しない場合:
+  bash run_installed.sh --config conditions.ini --output results_pair1
+
+どちらも最後に自由エネルギー解析まで実行する。
+本計算は長時間かかる。端末からログを保存する例:
+  bash -o pipefail -c 'bash run_installed.sh --resume --output results_pair1 2>&1 | tee -a pair1_console.log'
+これは端末切断後の実行継続を保証するものではない。必要なら実行機のジョブ管理を使う。
+
+6. 工程を区切る場合
+------------------
+次は未作成の出力ディレクトリresults_stagedを使う例。
+  bash run_installed.sh --output results_staged --stop-after build
+  bash run_installed.sh --resume --output results_staged --stop-after equilibrate
+  bash run_installed.sh --resume --output results_staged --stop-after hrex
+  bash run_installed.sh --analyze-only --output results_staged
+
+build: 電荷付与、自動対応、膜生成、両legのhybrid構築まで。
+equilibrate: 両legの各λ平衡化まで。
+hrex: 両legのHREXまで。解析はまだ行わない。
+--analyze-only: 完了したHREXを解析する。MDは行わない。
+
+7. 中断後の再開
+---------------
+  bash run_installed.sh --resume --output results_pair1
+
+両legのhybrid作成後は保存データを利用し、進行中の平衡化はcheckpoint、
+HREXはNetCDF checkpointから再開する。電荷/膜生成途中の中断は再計算となる。
+再開時はresults_pair1/run.iniとコピー済み入力を使う。
+元のconditions.iniを変更しても、既存のrunには反映されない。
+run.ini・コピー入力・checkpointを手作業で編集/削除せず、条件を変える場合は
+新しい--outputで開始する。ファイルのハッシュ照合は行っていない。
+バイナリcheckpointの再開は、同じソフトウェア/GPU環境を前提とする。
+
+8. FEP実行後の解析
+-----------------
+通常の全工程実行なら自動的に解析まで終了する。
+HREXで停止した場合、または同じ条件で解析し直す場合:
+  bash run_installed.sh --analyze-only --output results_pair1
+
+必要データはrun.iniとcomplex/solventそれぞれのsamples.nc等。
+元のMOL/PDBコピーも設定読込で存在確認するため、run全体を保存しておく。
+--analyze-onlyは自由エネルギーCSVと解析情報を再生成する。同じ解析出力は更新される。
+比較のため以前のCSVを残したい場合は、再解析前に別名でコピーする。
+現行CLIには解析だけのdiscard変更オプションはない。
+
+解析内容:
+  ・設定されたburn-inとiteration 0を除外
+  ・自動平衡化判定による追加除外と、時系列相関に基づく間引き
+  ・MBARによる各legのΔG、標準誤差、状態間overlap
+  ・method=bothの場合、同じ採用サンプルで隣接λ間のBAR
+  ・複合体側と溶媒側を差し引いた結合ΔΔG
+
+9. 結果の読み方
+---------------
+results_pair1/free_energy.csv
+  method: mbarまたはbar
+  quantity: complex、solvent、binding_target_minus_reference
+  kcal_mol: ΔGまたはΔΔG
+  standard_error_kcal_mol: 標準誤差（BAR合計は未推定で空欄）
+
+binding_target_minus_referenceの行が目的の相対結合自由エネルギー。
+MBAR誤差はcomplexとsolventを独立と仮定して二乗和平方根で合成する。
+BARは隣接窓の値を合計するが、隣接窓はサンプルを共有するため、
+窓ごとの誤差を単純に合成して合計誤差とはしない。
+
+併せて確認するファイル:
+  complex/overlap.csv、solvent/overlap.csv
+    λ状態間の重なり。行・列の順序はrun.iniのlambdas。
+  complex/analysis_samples.csv、solvent/analysis_samples.csv
+    実際に採用した区間、状態別サンプル数、統計的非効率性。
+  complex/bar_windows.csv、solvent/bar_windows.csv
+    隣接λごとのBAR値と、その窓対の誤差（method=both）。
+  analysis_notes.txt
+    符号・誤差の説明。
+  membrane.cif、complex/hybrid.cif、solvent/hybrid.cif
+    構造確認。hybridには両端点の原子が含まれる。
+  complex/charge_vs_lambda.csv、solvent/charge_vs_lambda.csv
+    λ途中の系の総電荷。
+
+10. 結果の限界と検証状況
+-----------------------
+計算完了や小さい標準誤差は、収束したことの保証ではない。
+overlap、採用サンプル、構造の安定性、独立反復などを確認する。
+別seedの独立計算はconditions.iniを別名にコピーしてseedを変え、新しい
+--outputで実施する。複数runの自動統合機能はこの版にはない。
+λ途中は非中性になる場合があり、有限サイズ補正は追加していない。
+
+小規模な周期系では平衡化・HREX・中断/再開・MBAR/BAR解析を確認済み。
+同梱MOLの自動対応・位置合わせ・溶媒側hybrid構築も確認済み（電荷は模擬値）。
+実タンパク質の膜生成から本番FEPまでの通し計算、実AM1-BCC、CUDA動作は未確認。
+詳細はTEST_RESULTS.txtを参照。

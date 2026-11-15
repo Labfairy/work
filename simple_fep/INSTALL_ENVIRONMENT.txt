@@ -1,0 +1,119 @@
+Pythonだけの環境からsimple_fepを導入する
+=======================================
+
+対象環境と、先に必要なもの
+------------------------
+Linux x86_64 (glibc)、またはWindows上のWSL2 x86_64 Linuxを対象とする。
+macOS、Windowsネイティブ、ARM、Alpine/musl向けのインストーラーではない。
+開始時に必要なのはBashとPython 3.8以上（ssl/bz2標準モジュールを含む）、
+OSのCA証明書、インターネット接続、書き込み可能な配置先と十分な空き容量。
+pip、conda、mamba、curl、wgetを事前に導入する必要はない。
+
+CUDAで本計算する場合、対応NVIDIA GPUとドライバは別途必要。
+ドライバはこのスクリプトではインストールしない。WSL2ではWindows側に導入。
+CPUで動作確認することもできるが、実膜系の計算には非常に時間がかかる。
+
+最短の導入手順
+--------------
+simple_fep全体をコピーし、移設先の端末でこのディレクトリへ移動する。
+
+  cd /path/to/simple_fep
+  bash install_environment.sh --plan
+  bash install_environment.sh --solve-only
+  bash install_environment.sh
+
+--plan: 必要パッケージと導入先の表示のみ。通信・インストールはしない。
+--solve-only: micromambaを取得し、固定版の依存解決だけ確認する。
+引数なし: 依存解決、環境作成、力場・API・CPU/CUDAの動作確認まで実施する。
+--solve-onlyは任意。引数なしでも先に依存解決を実施する。
+
+インストール成功後:
+  bash run_installed.sh --plan
+
+run_installed.shは成功時に生成される。その中で環境を有効化して計算を起動する。
+計算そのものはインストーラーから開始しない。実行手順はRUN_AND_ANALYSIS.txt。
+
+CPUだけのPCで導入する場合
+------------------------
+  bash install_environment.sh --skip-cuda-check
+
+これはCUDA動作確認を省略するオプション。計算条件は自動変更しない。
+conditions.iniの[simulation] platformをCPUへ変更する。
+[membrane] platformは既定でCPU。cpu_threadsでCPUスレッド数を設定する。
+後日GPU環境を整えた場合は、次のコマンドでCUDA確認を実施する:
+  bash install_environment.sh --check-only
+
+別の場所に環境を作成する場合
+--------------------------
+  bash install_environment.sh --prefix /path/to/new/environment
+  bash install_environment.sh --check-only --prefix /path/to/new/environment
+
+既定の導入先はsimple_fep/.runtime/env。
+既存のprefixは上書きしない。導入済みの環境には--check-onlyを使う。
+途中失敗した環境は自動削除しない。原因を解消し、新しい--prefixでやり直す。
+CUDA確認のみの失敗なら、ドライバを整えて--check-onlyで再確認できる。
+CUDAランタイムの版を指定する場合は --cuda-version 12 などを追加する。
+未指定ならcondaの依存解決に選択させる。GPUドライバとの適合は実動作で確認する。
+
+必要ソフトと固定版
+------------------
+Python                  3.12.16       計算用（開始時のPythonとは別環境）
+OpenFE                  1.12.0        hybrid Hamiltonian。コードがこの版を明示要求
+GUFE                    1.12.0        OpenFEのデータモデル
+OpenMM                  8.4.0         膜生成、最小化、MD
+openmmtools             0.26.0        HREX、多状態解析
+OpenFF Toolkit          0.18.1        分子オブジェクト、電荷付与
+openff-forcefields      2026.09.0     OpenFF力場データ
+openff-units            0.3.1         OpenFFの単位
+openff-utilities        0.1.18        OpenFFの補助処理
+openmmforcefields       0.15.1        リガンドのOpenMMテンプレート生成
+RDKit                   2025.09.6     MOL読込、共通部分探索、整列、MMFF
+Kartograf               2.0.0         元環境との互換性・OpenFE関連
+NumPy                   2.4.6         数値配列
+SciPy                   1.18.1        距離検索など
+netCDF4                 1.7.4         HREXデータの読み書き
+PyMBAR                  4.2.0         MBAR、BAR
+matplotlib-base         3.11.2        元環境との互換性・関連解析ライブラリ
+AmberTools              24.8          antechamber/sqmによるAM1-BCC
+micromamba              2.6.1         インストーラーが自動取得する環境管理ソフト
+
+科学計算パッケージの指定元: environment/requirements-conda.txt。
+上記は元の計算環境の記録に基づく版。最新の推奨版という意味ではない。
+依存するC/C++ライブラリ、CUDAランタイムなどはconda-forgeから自動解決する。
+全推移的依存を固定したロックファイルではない。版が取得できない場合や
+依存関係が解けない場合は停止し、別版へ自動的に変更しない。
+
+力場と膜テンプレート
+--------------------
+ff14SB / Lipid17 / TIP3P、POPC.pdb: OpenMM付属。
+OpenFF Sage 2.2.1 (openff-2.2.1.offxml): OpenFF力場パッケージ。
+これらは導入後に存在・読込を確認する。別の膜作成ソフトは必須ではない。
+
+作成物と再現性
+--------------
+.runtime/env/                          計算環境本体
+.runtime/mamba/                        パッケージキャッシュ等
+.runtime/bootstrap.json                micromamba取得元、版、取得物のSHA256
+.runtime/solve-plan.json               依存解決結果
+.runtime/installed-linux-64.explicit.txt 実際に導入した全パッケージのURL一覧
+run_installed.sh                       環境を有効化してrun.shを呼ぶ起動スクリプト
+
+インストーラーのJSONは環境管理用。計算入力としてJSONを要求するものではない。
+取得はHTTPSを使う。取得物のSHA256記録は独立した署名検証ではない。
+システムPythonや~/.bashrcは変更しない。管理者権限での実行は不要。
+環境本体やrun_installed.shには絶対パスが含まれるため、導入済み環境を別の
+パスへ移す前提ではない。別PCではsimple_fepのコード・入力から再導入する。
+
+確認済みの範囲と制限
+--------------------
+スクリプト構文、CLI、plan表示、既存環境を上書きしない制御は確認済み。
+既存計算環境では小規模な科学計算テストが成功している（TEST_RESULTS.txt）。
+この作業環境では配布サーバーへの接続がDNSエラーとなったため、
+固定版の現在の取得可否・新規環境の一括インストールは未確認。
+移設先ではまず--solve-onlyで確認する。
+
+公式資料
+--------
+https://docs.openfree.energy/en/stable/installation.html
+https://mamba.readthedocs.io/en/stable/user_guide/micromamba.html
+https://docs.openmm.org/latest/userguide/application/01_getting_started.html

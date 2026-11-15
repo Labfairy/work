@@ -1,0 +1,21 @@
+# Versions transcribed from the original project's conda-meta (not a solved lock).
+# This standalone directory does not need those original records at runtime.
+# Build strings deliberately omitted so the solver can select compatible builds.
+python=3.12.16
+openfe=1.12.0
+gufe=1.12.0
+openmm=8.4.0
+openmmtools=0.26.0
+openff-toolkit=0.18.1
+openff-forcefields=2026.09.0
+openff-units=0.3.1
+openff-utilities=0.1.18
+openmmforcefields=0.15.1
+rdkit=2025.09.6
+kartograf=2.0.0
+numpy=2.4.6
+scipy=1.18.1
+netcdf4=1.7.4
+pymbar=4.2.0
+matplotlib-base=3.11.2
+ambertools=24.8
